@@ -1,0 +1,17 @@
+/bin/
+/obj/
+*.exe
+*.zip
+*.pdb
+*.log
+*.tmp
+.env
+.env.*
+*.local.*
+*.user
+.credentials.*
+ledger.json*
+window.json
+background.img
+/screenshots/
+/test-output/
