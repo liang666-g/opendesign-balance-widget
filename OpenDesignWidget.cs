@@ -431,6 +431,18 @@ internal sealed class WidgetLabel : Label
 
 internal sealed class BalanceWidget : Form
 {
+    // Apply the shell styles whenever WinForms creates or recreates the handle.
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            const int WS_EX_TOOLWINDOW = 0x00000080, WS_EX_APPWINDOW = 0x00040000;
+            var parameters = base.CreateParams;
+            parameters.ExStyle = (parameters.ExStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+            return parameters;
+        }
+    }
+
     private const int LayoutWidth = 368, HeaderHeight = 54, FooterHeight = 34;
     private const int PlanHeight = 88, NameHeight = 26;
     private const int DpiChangedMessage = 0x02E0;
@@ -510,6 +522,7 @@ internal sealed class BalanceWidget : Form
         BackColor = Background;
         ForeColor = Bright;
         FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         TopMost = settings.Pinned;
         DoubleBuffered = true;

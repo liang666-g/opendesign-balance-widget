@@ -2,7 +2,9 @@
 
 在 Windows 桌面查看多个 OpenDesign 账号的 **5 小时和 7 天剩余额度**。每个账号按邮箱区分，进度条越长，可用额度越多。浮窗每 60 秒更新一次，剩余 10% 及以下时以橙色提醒。
 
-**[下载 Windows 便携版 v1.4.0](https://github.com/liang666-g/opendesign-balance-widget/releases/download/v1.4.0/OpenDesignWidget-1.4.0-Windows.zip)** · [查看发布说明](https://github.com/liang666-g/opendesign-balance-widget/releases/latest)
+浮窗不占用 Alt+Tab 切换列表或任务栏。双击系统托盘图标即可找回浮窗。
+
+**[下载 Windows 便携版 v1.4.1](https://github.com/liang666-g/opendesign-balance-widget/releases/download/v1.4.1/OpenDesignWidget-1.4.1-Windows.zip)** · [查看发布说明](https://github.com/liang666-g/opendesign-balance-widget/releases/latest)
 
 <img src="docs/preview.png" width="368" alt="三个模拟账号的邮箱、可用额度和重置倒计时">
 

@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -10,6 +11,17 @@ using System.Windows.Forms;
 // Runs the real form with a private settings file, no tray icon and no network.
 internal static class WidgetSmoke
 {
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    private static void CheckShellStyle()
+    {
+        const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
+        int flags = GetWindowLong(form.Handle, GWL_EXSTYLE);
+        Check(!form.ShowInTaskbar && (flags & WS_EX_TOOLWINDOW) != 0 && (flags & WS_EX_APPWINDOW) == 0,
+            "Widget must stay out of Alt+Tab and the taskbar");
+    }
+
     private static BalanceWidget form;
     private static readonly string Output = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
     private static readonly TaskCompletionSource<QuotaReply> delayed = new TaskCompletionSource<QuotaReply>();
@@ -109,7 +121,7 @@ internal static class WidgetSmoke
         settings = Path.Combine(folder, "window.json");
         Directory.CreateDirectory(folder);
         File.WriteAllText(settings, "{\"Pinned\":false,\"AccountView\":\"dsh\",\"Zoom\":100}");
-        using (form = new BalanceWidget(settings, Query, Login) { Opacity = 0, ShowInTaskbar = false })
+        using (form = new BalanceWidget(settings, Query, Login) { Opacity = 0 })
         {
             form.Shown += (sender, e) => form.BeginInvoke(new Action(Exercise));
             Application.Run(form);
@@ -132,6 +144,10 @@ internal static class WidgetSmoke
         using (var menu = new ContextMenuStrip())
         {
             Wait(() => Has("85.1%") && Has("95%"));
+            CheckShellStyle();
+            Call("TogglePin");
+            CheckShellStyle();
+            Call("TogglePin");
             Check(form.HasPicture, "Built-in illustration not loaded with legacy settings");
             Check(Has("5h 可用") && Has("7 天可用") && Has("personal@example.com") && !Has("API 钱包余额"), "Wrong captions");
             Snapshot("single");
@@ -212,6 +228,7 @@ internal static class WidgetSmoke
             Snapshot("small");
             Call("ChangeZoom", 200, false);
             Snapshot("large");
+            CheckShellStyle();
             background.DropDownItems.OfType<ToolStripMenuItem>().Single(item => item.Text == "上次选择的图片").PerformClick();
             Check(form.HasPicture, "Reselecting previous background failed");
             form.Close();
