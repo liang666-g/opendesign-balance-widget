@@ -4,36 +4,31 @@
 
 浮窗不占用 Alt+Tab 切换列表或任务栏。双击系统托盘图标即可找回浮窗。
 
-**[下载 Windows 便携版 v1.4.1](https://github.com/liang666-g/opendesign-balance-widget/releases/download/v1.4.1/OpenDesignWidget-1.4.1-Windows.zip)** · [查看发布说明](https://github.com/liang666-g/opendesign-balance-widget/releases/latest)
+**[下载 Windows 独立版 v2.0.0](https://github.com/liang666-g/opendesign-balance-widget/releases/download/v2.0.0/OpenDesignWidget-2.0.0-Windows.zip)** · [版本说明](https://github.com/liang666-g/opendesign-balance-widget/releases/tag/v2.0.0)
 
 <img src="docs/preview.png" width="368" alt="三个模拟账号的邮箱、可用额度和重置倒计时">
 
 *预览图使用模拟数据。*
 
-## 开始使用
+## 首次使用
 
-1. 在 Windows 10 或 11 上安装 DeepSeek Harness（DSH）桌面版和 [dsh-cost-meter 插件](https://github.com/Han-1413141/dsh-cost-meter)。插件需安装在 `desktop` 配置中。本版已在 DSH Desktop `0.2.2-rc.5` 和插件 `1.9.118` 上测试。
-2. 打开 **DSH → 设置 → 费用 → 额度 → OpenDesign**，启用 OpenDesign 卡片。
-3. 下载上方的 Windows 便携版，解压后双击 `OpenDesignWidget.exe`。已有授权的账号会自动加载。首次使用时，点击对应行的 **去授权**，核对浏览器中登录的邮箱并批准。
-4. 授权完成后浮窗自动刷新。平时可以直接启动浮窗，保留 DSH 和插件即可。
+1. 在 Windows 10 或 11 上解压下载包，双击 `OpenDesignWidget.exe`。浮窗直接连接 OpenDesign，无需安装 DSH、插件或 Node.js。
+2. 点击 **去授权**。默认浏览器会打开 [OpenDesign 官网](https://open-design.ai/) 的设备授权页。登录要查看的账号，核对邮箱后批准授权。
+3. 返回浮窗查看邮箱、剩余额度和重置倒计时。下次打开会自动读取本机保存的授权。首次从旧版切换时，请为每个账号单独授权一次。
 
-也可以退出 DSH 后，用桌面端提供的命令安装插件。
+## 管理账号
 
-```powershell
-dsh plugin --profile desktop add dsh-cost-meter
-```
+点击标题栏的账号菜单，或右键浮窗或托盘图标后打开 **选择账号**。
 
-## 查看多个账号
-
-在 DSH 的 OpenDesign 卡片中输入新账号名称，点击 **添加账号**。回到浮窗按 **F5**，打开顶部账号菜单，选择 **同时显示全部账号**，逐行授权。
-
-| 账号菜单 | 查询范围 |
+| 操作 | 方法 |
 | --- | --- |
-| 跟随 DSH 显示设置（默认） | 当前选中的账号和勾选为同时显示的账号 |
-| 同时显示全部账号 | 所有已配置的 OpenDesign 账号，按屏幕空间分页，每页最多 4 个 |
-| 邮箱或账号名 | 只查询选中账号，保留 DSH 的原有选择 |
+| 添加其他账号 | 点击「添加账号…」。官网询问「使用此账号继续？」时，选择「使用其他账号」，登录新账号并授权 |
+| 查看全部 | 选择「同时显示全部账号」。每页最多显示 4 个账号 |
+| 只查一个账号 | 选择对应邮箱 |
+| 更新授权 | 使用「重新授权」选择邮箱，或点击失效账号旁的「重新授权」 |
+| 移除账号 | 在「移除账号」下选择邮箱并确认。仅删除本机浮窗的授权副本 |
 
-账号名称是 DSH 中的标签。实际授权取决于浏览器登录的账号。两者不一致、邮箱重复、邮箱无法确认或需要更新已有授权时，浮窗会提示核对。选择「否」不会写入本地凭据。授权失效时可在对应行点击 **重新授权**。
+授权期间可以点击 **取消授权** 停止等待。若提示账号已添加，请重新点击「添加账号…」，在官网选「使用其他账号」。重新授权时若登录了其他账号，浮窗会保留原有授权。请在 5 分钟内完成确认，超时后可重试。
 
 ## 外观与操作
 
@@ -54,32 +49,23 @@ dsh plugin --profile desktop add dsh-cost-meter
 
 ## 数据与排查
 
-- 浮窗通过 DSH 凭据组件保存和读取查询授权。普通模型 API Key 不能用于查询套餐。只有默认账号时使用 DSH 配置的工作区，配置了命名账号后分别查询各自的当前工作区。
-- 浮窗向 OpenDesign 查询邮箱与套餐使用情况，不单独请求钱包余额。邮箱获取失败时显示 DSH 账号名，套餐没有对应时间窗口时显示「—」。暂时无法联网时，浮窗会标明保留的上次读数。
-- 窗口设置保存在 `%LOCALAPPDATA%\OpenDesignBalanceWidget\window.json`。同目录的 `background.img` 保存最近一张自选图片的本地副本。启用登录自启后，该目录还会保存启动副本。浮窗不会将邮箱、额度或授权凭据写入窗口设置。
+- 浮窗通过 OpenDesign 设备授权接口获取控制密钥，读取账号邮箱、当前工作区和套餐额度。密码只在官网输入。浮窗不读取浏览器 Cookie，也不读取或修改 DSH 的账号数据。
+- 邮箱和控制密钥用 Windows DPAPI 按当前用户加密，保存在 `%LOCALAPPDATA%\OpenDesignBalanceWidget\accounts.dat`。请勿分享这个文件。使用其他 Windows 用户或电脑时请重新授权。移除本地账号不会撤销官网授权。
+- 窗口设置与自选图片分别保存在同目录的 `window.json` 和 `background.img`。启用登录自启后，同目录还会保存程序副本。
+- 套餐缺少对应时间窗口时显示「—」。刷新暂时失败时，浮窗会标明保留的上次读数。授权失效时请重新授权。若没有生效的套餐，请先在官网确认当前工作区。
+- 官网接口或授权流程发生变化时，可能需要更新浮窗。
 
-## 从源码构建
+## 从源码构建和测试
 
-在项目根目录打开 PowerShell。构建脚本使用 Windows 的 .NET Framework C# 编译器，将查询脚本、图标和插画嵌入 `bin\OpenDesignWidget.exe`。
+在项目根目录打开 PowerShell。构建脚本使用 .NET Framework 4.8 自带的 C# 编译器，生成包含图标和插画的单文件 `bin\OpenDesignWidget.exe`。
 
 ```powershell
 powershell.exe -NoProfile -File .\build-widget.ps1
+powershell.exe -NoProfile -File .\tests\run.ps1
 ```
 
-可选参数 `-HeaderIcon .\my-icon.png` 可替换左上角图标，支持 PNG 和 JPEG。
-
-### 离线测试
-
-数据测试使用 Node.js 和本机安装的桌面插件。窗口测试使用模拟账号和独立设置，在 `test-output` 中生成预览图。
-
-```powershell
-node --test .\tests\quota.test.mjs
-New-Item -Path .\test-output -ItemType Directory -Force | Out-Null
-$framework = if ([Environment]::Is64BitOperatingSystem) { 'Framework64' } else { 'Framework' }
-& "$env:WINDIR\Microsoft.NET\$framework\v4.0.30319\csc.exe" /nologo /target:exe /main:WidgetSmoke /codepage:65001 /reference:System.Web.Extensions.dll /win32icon:OpenDesignWidget.ico /win32manifest:OpenDesignWidget.manifest /resource:OpenDesignWidget-background.jpg,OpenDesignWidget.Background /out:test-output\WidgetSmoke.exe OpenDesignWidget.cs tests\WidgetSmoke.cs
-if ($LASTEXITCODE -eq 0) { .\test-output\WidgetSmoke.exe }
-```
+构建时可用 `-HeaderIcon .\my-icon.png` 指定左上角图标。测试使用模拟接口、虚拟账号和隔离设置，预览图在 `test-output` 中生成。
 
 ## 项目来源
 
-本项目基于 [miletovo/opendesign-balance-widget](https://github.com/miletovo/opendesign-balance-widget) 开发，复用 [dsh-cost-meter](https://github.com/Han-1413141/dsh-cost-meter) 的账号、额度解析和设备授权功能。
+基于 [miletovo/opendesign-balance-widget](https://github.com/miletovo/opendesign-balance-widget) 开发。设备授权和额度字段参考了 [dsh-cost-meter](https://github.com/Han-1413141/dsh-cost-meter) 的实现。

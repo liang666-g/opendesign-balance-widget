@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -29,6 +28,8 @@ internal static class Program
         {
             if (!firstInstance) return;
             SetCurrentProcessExplicitAppUserModelID("OpenDesignBalanceWidget.Desktop");
+            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
+            System.Net.ServicePointManager.DefaultConnectionLimit = 4;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new BalanceWidget());
@@ -76,7 +77,7 @@ public sealed class WidgetSettings
     {
         Pinned = true;
         Zoom = 100;
-        AccountView = "dsh";
+        AccountView = "all";
         BackgroundMode = "art";
         ImageTransparency = 55;
         WindowTransparency = 5;
@@ -127,146 +128,6 @@ internal static class LoginStartup
     }
 }
 
-internal static class DshBilling
-{
-    private const string ExeName = "DeepSeek Harness.exe";
-
-    internal static string FindHarness()
-    {
-        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
-        {
-            foreach (var path in new[] { @"Software\Microsoft\Windows\CurrentVersion\Uninstall", @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
-            {
-                using (var uninstall = hive.OpenSubKey(path))
-                {
-                    if (uninstall == null) continue;
-                    foreach (string name in uninstall.GetSubKeyNames())
-                    {
-                        using (var entry = uninstall.OpenSubKey(name))
-                        {
-                            if (entry == null || !String.Equals(entry.GetValue("DisplayName") as string, "DeepSeek Harness", StringComparison.OrdinalIgnoreCase)) continue;
-                            string directory = entry.GetValue("InstallLocation") as string;
-                            if (String.IsNullOrWhiteSpace(directory)) continue;
-                            string exe = Path.Combine(directory.Trim('"'), ExeName);
-                            if (File.Exists(exe)) return exe;
-                        }
-                    }
-                }
-            }
-        }
-
-        foreach (string directory in new[] {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "DeepSeek Harness"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DeepSeek Harness") })
-        {
-            string exe = Path.Combine(directory, ExeName);
-            if (File.Exists(exe)) return exe;
-        }
-        return null;
-    }
-
-    private static string WorkerSource()
-    {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenDesignWidget.Data"))
-        using (var reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
-    }
-
-    private static ProcessStartInfo WorkerStart(string executable, string args)
-    {
-        var start = new ProcessStartInfo(executable, "--expose-internals --input-type=module " + args)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            WorkingDirectory = Path.GetDirectoryName(executable)
-        };
-        start.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
-        start.EnvironmentVariables.Remove("NODE_OPTIONS");
-        return start;
-    }
-
-    internal static async Task<QuotaReply> FetchAsync(string view, CancellationToken cancellation)
-    {
-        string executable = FindHarness();
-        if (executable == null) return new QuotaReply { code = "dependencies", message = "未找到 DeepSeek Harness 桌面版" };
-        var start = WorkerStart(executable, "-");
-        start.EnvironmentVariables["OPENDESIGN_WIDGET_VIEW"] = view ?? "dsh";
-        using (Process child = Process.Start(start))
-        using (cancellation.Register(() => Stop(child)))
-        {
-            Task<string> output = child.StandardOutput.ReadToEndAsync();
-            Task drainErrors = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            byte[] code = Encoding.UTF8.GetBytes(WorkerSource());
-            await child.StandardInput.BaseStream.WriteAsync(code, 0, code.Length).ConfigureAwait(false);
-            child.StandardInput.Close();
-
-            Task response = Task.WhenAll(output, drainErrors);
-            if (await Task.WhenAny(response, Task.Delay(TimeSpan.FromSeconds(24), cancellation)).ConfigureAwait(false) != response)
-            {
-                Stop(child);
-                await response.ConfigureAwait(false);
-                cancellation.ThrowIfCancellationRequested();
-                return new QuotaReply { code = "unavailable", message = "额度查询超时 · 点击刷新重试" };
-            }
-
-            await response.ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested();
-            return new JavaScriptSerializer { MaxJsonLength = 32768 }.Deserialize<QuotaReply>(output.Result);
-        }
-    }
-
-    // Keep stdin open for a single account confirmation after browser approval.
-    // Only the embedded module is executable. All user data travels as JSON.
-    private const string LoginArgs = "--eval \"import {createInterface} from 'node:readline';" +
-        "const lines=createInterface({input:process.stdin,crlfDelay:Infinity})[Symbol.asyncIterator]();" +
-        "const app=await import('data:text/javascript;base64,'+(await lines.next()).value);" +
-        "await app.runLogin(lines);\"";
-
-    internal static async Task<QuotaReply> AuthorizeAsync(QuotaSnapshot account, Func<string, bool> confirm, CancellationToken token)
-    {
-        string executable = FindHarness();
-        if (executable == null) return new QuotaReply { code = "dependencies", message = "未找到 DeepSeek Harness 桌面版" };
-        var json = new JavaScriptSerializer { MaxJsonLength = 4096 };
-        var payload = json.Serialize(new { account.id, account.label, account.code });
-        using (var child = Process.Start(WorkerStart(executable, LoginArgs)))
-        using (token.Register(() => Stop(child)))
-        {
-            try
-            {
-                Task drain = child.StandardError.BaseStream.CopyToAsync(Stream.Null);
-                string script = Convert.ToBase64String(Encoding.UTF8.GetBytes(WorkerSource()));
-                byte[] input = Encoding.UTF8.GetBytes(script + "\n" + payload + "\n");
-                await child.StandardInput.BaseStream.WriteAsync(input, 0, input.Length);
-                var reply = json.Deserialize<QuotaReply>(await child.StandardOutput.ReadLineAsync());
-                token.ThrowIfCancellationRequested();
-                if (reply.code == "verify")
-                {
-                    bool save = confirm(reply.email);
-                    token.ThrowIfCancellationRequested();
-                    byte[] decision = Encoding.ASCII.GetBytes(save ? "save\n" : "cancel\n");
-                    await child.StandardInput.BaseStream.WriteAsync(decision, 0, decision.Length);
-                    child.StandardInput.Close();
-                    reply = json.Deserialize<QuotaReply>(await child.StandardOutput.ReadLineAsync());
-                }
-                else child.StandardInput.Close();
-                await drain;
-                return reply;
-            }
-            finally { Stop(child); }
-        }
-    }
-
-    private static void Stop(Process child)
-    {
-        try { if (!child.HasExited) child.Kill(); }
-        catch (InvalidOperationException) { }
-        catch (System.ComponentModel.Win32Exception) { }
-    }
-}
 
 // Draw one continuous cover image for the entire form. Transparent WinForms
 // children repaint their parent's background, so cache it at the current DPI.
@@ -487,6 +348,7 @@ internal sealed class BalanceWidget : Form
     private readonly WidgetSettings settings;
     private readonly WidgetBackground wallpaper;
     private readonly string settingsPath;
+    private readonly OpenDesignClient client;
     private readonly Func<string, CancellationToken, Task<QuotaReply>> fetch;
     private readonly Func<QuotaSnapshot, Func<string, bool>, CancellationToken, Task<QuotaReply>> authorize;
     private readonly Dictionary<Control, Rectangle> layout = new Dictionary<Control, Rectangle>();
@@ -508,9 +370,10 @@ internal sealed class BalanceWidget : Form
     internal BalanceWidget(string settingsFile = null, Func<string, CancellationToken, Task<QuotaReply>> query = null,
         Func<QuotaSnapshot, Func<string, bool>, CancellationToken, Task<QuotaReply>> loginAction = null)
     {
-        fetch = query ?? DshBilling.FetchAsync;
-        authorize = loginAction ?? DshBilling.AuthorizeAsync;
         settingsPath = settingsFile ?? DefaultSettingsPath;
+        client = new OpenDesignClient(Path.Combine(Path.GetDirectoryName(settingsPath), "accounts.dat"));
+        fetch = query ?? client.FetchAsync;
+        authorize = loginAction ?? client.AuthorizeAsync;
         settings = LoadSettings(settingsPath);
         wallpaper = new WidgetBackground(settingsPath);
         if (!wallpaper.TrySelect(settings.BackgroundMode))
@@ -573,11 +436,6 @@ internal sealed class BalanceWidget : Form
         }
         menu.Items.Add(sizeMenu);
         menu.Items.Add(CreateBackgroundMenu());
-        menu.Items.Add("打开 DeepSeek Harness", null, (sender, args) =>
-        {
-            string app = DshBilling.FindHarness();
-            if (app != null) Process.Start(new ProcessStartInfo(app) { UseShellExecute = true });
-        });
         menu.Items.Add("关闭浮窗", null, (sender, args) => Close());
         ContextMenuStrip = menu;
         tray = new NotifyIcon { Text = Text, Icon = Icon, ContextMenuStrip = menu, Visible = query == null };
@@ -733,8 +591,7 @@ internal sealed class BalanceWidget : Form
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        string caption = displayed.Length > 1 ? displayed.Length + "个账号" :
-            displayed.Length == 1 && (accounts.Length > 1 || displayed[0].id != "default") ? displayed[0].label : "账号";
+        string caption = accounts.Length == 0 ? "添加账号" : displayed.Length > 1 ? displayed.Length + "个账号" : "账号";
         using (var path = Rounded(new RectangleF(1, 1, width - 2, 26), 8))
         using (var background = new SolidBrush(HasPicture ? Color.FromArgb(168, 42, 35, 71) : Color.FromArgb(48, 46, 77)))
         using (var text = new SolidBrush(HasPicture ? Color.FromArgb(236, 228, 255) : Color.FromArgb(202, 193, 255)))
@@ -751,19 +608,39 @@ internal sealed class BalanceWidget : Form
     private void FillAccountMenu(ToolStripItemCollection items)
     {
         while (items.Count > 0) items[0].Dispose();
-        AddViewOption(items, "dsh", "跟随 DSH 显示设置");
+        items.Add("添加账号…", null, async (sender, args) => await StartLoginAsync(OpenDesignClient.NewAccount())).Enabled = login == null;
+        if (accounts.Length == 0) return;
         AddViewOption(items, "all", "同时显示全部账号");
-        if (accounts.Length > 0) items.Add(new ToolStripSeparator());
-        foreach (AccountInfo account in accounts)
-            AddViewOption(items, account.id, account.DisplayName.Replace("&", "&&"));
         items.Add(new ToolStripSeparator());
-        items.Add("如何添加账号…", null, (sender, args) =>
-            MessageBox.Show(this, "打开 DeepSeek Harness → 设置 → 费用 → 额度 → OpenDesign。\n\n" +
-                "1. 输入新账号名称，点击「添加账号」。\n" +
-                "2. 回到浮窗按 F5，点击新账号旁的「去授权」。\n" +
-                "3. 在浏览器中确认登录的是目标账号并批准授权。\n" +
-                "4. 授权后浮窗自动刷新，可从顶部切换或同时查看。", "添加 OpenDesign 账号",
-                MessageBoxButtons.OK, MessageBoxIcon.Information));
+        var renew = new ToolStripMenuItem("重新授权") { Enabled = login == null };
+        var remove = new ToolStripMenuItem("移除账号") { Enabled = login == null };
+        foreach (AccountInfo account in accounts)
+        {
+            var selected = account;
+            string name = account.DisplayName.Replace("&", "&&");
+            AddViewOption(items, account.id, name);
+            renew.DropDownItems.Add(name, null, async (sender, args) => await StartLoginAsync(new QuotaSnapshot {
+                id = selected.id, email = selected.email, label = selected.label, code = "unauthorized" }));
+            remove.DropDownItems.Add(name, null, async (sender, args) => await RemoveAccountAsync(selected));
+        }
+        items.Add(new ToolStripSeparator());
+        items.Add(renew);
+        items.Add(remove);
+    }
+
+    private async Task RemoveAccountAsync(AccountInfo account)
+    {
+        if (login != null || MessageBox.Show(this,
+            "从这台电脑的浮窗移除 " + account.DisplayName + "？\n\n这只会删除浮窗保存的授权，不会注销官网账号。",
+            "移除账号", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        if (request != null) request.Cancel();
+        try { client.Remove(account.id); }
+        catch { SetStatus("移除失败，请检查本地账号文件", Amber); return; }
+        accounts = Array.FindAll(accounts, a => a.id != account.id);
+        displayed = Array.FindAll(displayed, a => a.id != account.id);
+        if (settings.AccountView == account.id) settings.AccountView = "all";
+        ApplyLayout();
+        await RefreshAsync();
     }
 
     private void AddViewOption(ToolStripItemCollection items, string view, string title)
@@ -1005,8 +882,7 @@ internal sealed class BalanceWidget : Form
             row.detail.Visible = showError;
             row.detail.Text = showError ? row.data.message : "";
             layout[row.name] = new Rectangle(21, row.top - NameHeight + 4, showError ? 134 : 326, 23);
-            tips.SetToolTip(row.name, String.IsNullOrEmpty(row.data.email) ? row.data.label :
-                row.data.email + "  ·  " + row.data.label);
+            tips.SetToolTip(row.name, row.data.DisplayName);
             tips.SetToolTip(row.detail, row.detail.Text);
         }
         int footer = layoutHeight - FooterHeight;
@@ -1125,23 +1001,9 @@ internal sealed class BalanceWidget : Form
         pin.Invalidate();
     }
 
-    private bool ConfirmLogin(QuotaSnapshot target, string email)
+    private bool ConfirmLogin(string email)
     {
         if (login == null || login.IsCancellationRequested || IsDisposed) return false;
-        bool duplicate = !String.IsNullOrEmpty(email) && Array.Exists(accounts, other =>
-            other.id != target.id && String.Equals(other.email, email, StringComparison.OrdinalIgnoreCase));
-        bool mismatch = target.label.Contains("@") && !String.Equals(target.label, email, StringComparison.OrdinalIgnoreCase);
-        if (duplicate || mismatch || String.IsNullOrEmpty(email) || target.code == "unauthorized")
-        {
-            string warning = String.IsNullOrEmpty(email) ? "暂时无法确认浏览器登录的邮箱。" :
-                duplicate ? "这个邮箱已用于另一个账号，继续后可能重复显示。" :
-                mismatch ? "浏览器登录的邮箱和 DSH 账号名称不同。" : "将更新此账号的授权。";
-            string detail = "\n\nDSH 账号　" + target.label + "\n登录邮箱　" + (email ?? "未获取到");
-            if (MessageBox.Show(this, warning + detail + "\n\n仍要将本次授权保存到这一行吗？",
-                "确认授权账号", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
-                != DialogResult.Yes) return false;
-        }
-        if (login.IsCancellationRequested) return false;
         savingLogin = true;
         SetStatus("正在保存授权…", Violet);
         ApplyLayout();
@@ -1153,14 +1015,18 @@ internal sealed class BalanceWidget : Form
         if (login != null || target == null || !target.NeedsLogin || IsDisposed) return;
         if (request != null) request.Cancel();
         refreshTimer.Stop();
+        var previous = displayed;
+        int previousPageIndex = page;
+        if (!Array.Exists(displayed, item => item.id == target.id && item.NeedsLogin))
+            displayed = new[] { target };
         loginId = target.id;
-        var current = new CancellationTokenSource(TimeSpan.FromMinutes(7));
+        var current = new CancellationTokenSource();
         login = current;
         refresh.Enabled = accountButton.Enabled = false;
-        SetStatus("请在浏览器中确认登录邮箱并授权", Amber);
+        SetStatus("请在浏览器中核对邮箱并授权", Amber);
         ApplyLayout();
         QuotaReply result;
-        try { result = await authorize(target, email => ConfirmLogin(target, email), current.Token); }
+        try { result = await authorize(target, ConfirmLogin, current.Token); }
         catch { result = null; }
         bool cancelled = current.IsCancellationRequested;
         current.Dispose();
@@ -1169,12 +1035,19 @@ internal sealed class BalanceWidget : Form
         savingLogin = false;
         if (IsDisposed) return;
         refresh.Enabled = accountButton.Enabled = true;
+        displayed = previous;
+        page = previousPageIndex;
         ApplyLayout();
         refreshTimer.Start();
-        if (result != null && (result.code == "authorized" || result.code == "changed"))
+        if (result != null && result.code == "authorized")
         {
+            if (target.id == "new")
+            {
+                settings.AccountView = "all";
+                page = accounts.Length / pageSize;
+                SaveSettings();
+            }
             await RefreshAsync();
-            if (!IsDisposed && result.code == "changed") SetStatus(result.message, Amber);
         }
         else SetStatus(cancelled ? "已取消授权" : result == null ? "授权失败，请重试" : result.message, Amber);
     }
@@ -1228,19 +1101,11 @@ internal sealed class BalanceWidget : Form
             {
                 displayed = new QuotaSnapshot[0];
                 accounts = new AccountInfo[0];
-                SetStatus(reply == null ? "刷新失败，请检查 DSH 和网络" : reply.message, Amber);
+                SetStatus(reply == null ? "刷新失败，请检查网络" : reply.message, Amber);
             }
         }
         else
         {
-            // Keep the menu useful when switching between previously viewed
-            // accounts. Never apply an old email to a newly queried row.
-            foreach (AccountInfo account in reply.accounts)
-            {
-                if (Array.Exists(reply.rows, row => row.id == account.id)) continue;
-                var known = Array.Find(accounts, old => old.id == account.id && old.label == account.label);
-                if (known != null) account.email = known.email;
-            }
             accounts = reply.accounts;
             if (settings.AccountView != reply.view)
             {
@@ -1413,6 +1278,7 @@ internal sealed class BalanceWidget : Form
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
+        if (disposing && client != null) client.Dispose();
         if (disposing && emblem != null) emblem.Dispose();
         if (disposing && wallpaper != null) wallpaper.Dispose();
     }

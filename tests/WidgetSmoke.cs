@@ -65,8 +65,8 @@ internal static class WidgetSmoke
         }
         if (view == "default") { started = true; return delayed.Task; }
         if (view == "all") return Task.FromResult(Reply(view, first, second));
-        var result = Reply(view, view == "dsh" ? first : second);
-        if (view != "dsh") result.accounts = new AccountInfo[] { first, second };
+        var result = Reply(view, view == "initial" ? first : second);
+        result.accounts = new AccountInfo[] { first, second };
         return Task.FromResult(result);
     }
 
@@ -120,7 +120,7 @@ internal static class WidgetSmoke
         string folder = Path.Combine(Output, "window-test-" + Guid.NewGuid());
         settings = Path.Combine(folder, "window.json");
         Directory.CreateDirectory(folder);
-        File.WriteAllText(settings, "{\"Pinned\":false,\"AccountView\":\"dsh\",\"Zoom\":100}");
+        File.WriteAllText(settings, "{\"Pinned\":false,\"AccountView\":\"initial\",\"Zoom\":100}");
         using (form = new BalanceWidget(settings, Query, Login) { Opacity = 0 })
         {
             form.Shown += (sender, e) => form.BeginInvoke(new Action(Exercise));
@@ -151,10 +151,26 @@ internal static class WidgetSmoke
             Check(form.HasPicture, "Built-in illustration not loaded with legacy settings");
             Check(Has("5h 可用") && Has("7 天可用") && Has("personal@example.com") && !Has("API 钱包余额"), "Wrong captions");
             Snapshot("single");
+            Call("ShowReply", new QuotaReply { view = "all", accounts = new AccountInfo[0], rows = new[] { OpenDesignClient.NewAccount() } });
+            Check(Has("登录 OpenDesign") && !Has("5h 可用"), "Empty login screen missing");
+            Snapshot("empty");
+            var start = form.Controls.OfType<Button>().Single(b => b.AccessibleName == "去授权");
+            start.PerformClick();
+            Wait(() => start.AccessibleName == "取消授权");
+            Check(loginTarget == "new", "Wrong initial login target");
+            start.PerformClick();
+            Wait(() => Has("已取消授权"));
+            Call("ShowReply", Query("initial", CancellationToken.None).Result);
             Call("FillAccountMenu", menu.Items);
             menu.Items[1].PerformClick();
             Wait(() => Has("work@example.com") && Has("personal@example.com"));
             Snapshot("multi");
+            Call("FillAccountMenu", menu.Items);
+            Check(menu.Items[0].Text == "添加账号…" && menu.Items[7].Text == "移除账号", "Account actions missing");
+            menu.Items[0].PerformClick();
+            Wait(() => Has("请在浏览器中核对邮箱并授权"));
+            form.Controls.OfType<Button>().Single(b => b.AccessibleName == "取消授权").PerformClick();
+            Wait(() => Has("已取消授权") && Has("work@example.com") && Has("personal@example.com"));
             Call("FillAccountMenu", menu.Items);
             Check(menu.Items[4].Text == "work@example.com", "Email missing in account selector");
             menu.Items[3].PerformClick();

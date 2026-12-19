@@ -10,6 +10,7 @@
 *.local.*
 *.user
 .credentials.*
+accounts.dat*
 ledger.json*
 window.json
 background.img
